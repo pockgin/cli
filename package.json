@@ -1,0 +1,21 @@
+{
+  "name": "@pockgin/cli",
+  "version": "0.1.0",
+  "description": "Pockgin CLI – Standardized build workflow for PocketMine-MP plugins.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "pockgin": "./bin/pockgin.js"
+  },
+  "scripts": {
+    "validate": "node bin/pockgin.js validate",
+    "build": "node bin/pockgin.js build",
+    "release": "node bin/pockgin.js release"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
