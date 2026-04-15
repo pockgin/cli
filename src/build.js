@@ -1,12 +1,17 @@
 import { readFile, mkdir, access } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { execSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import yaml from "js-yaml";
 
 const DIST_DIR = "dist";
+const LIBS_FILE = "pockgin.libs.yml";
+const LOCK_FILE = "pockgin.libs.lock.yml";
 
 export async function run(pluginDir) {
   console.log(`\nBuilding plugin at: ${pluginDir}\n`);
+
+  await autoVendorIfNeeded(pluginDir);
 
   // Read plugin.yml
   const ymlPath = join(pluginDir, "plugin.yml");
@@ -42,7 +47,7 @@ export async function run(pluginDir) {
     console.warn("       Install PHP to enable actual .phar builds.\n");
 
     // Write a placeholder build-meta.json so downstream tools know what happened
-    const meta = buildMeta(pluginYml, pharName, "stub");
+    const meta = buildMeta(pluginYml, pharName, "stub", pluginDir);
     const { writeFile } = await import("node:fs/promises");
     await writeFile(metaPath, JSON.stringify(meta, null, 2));
     console.log(`[meta]  ${metaPath}`);
@@ -64,7 +69,7 @@ export async function run(pluginDir) {
   }
 
   // Write build-meta.json
-  const meta = buildMeta(pluginYml, pharName, "phar");
+  const meta = buildMeta(pluginYml, pharName, "phar", pluginDir);
   const { writeFile } = await import("node:fs/promises");
   await writeFile(metaPath, JSON.stringify(meta, null, 2));
 
@@ -73,8 +78,8 @@ export async function run(pluginDir) {
   console.log("\nBuild complete.\n");
 }
 
-function buildMeta(pluginYml, pharName, mode) {
-  return {
+function buildMeta(pluginYml, pharName, mode, pluginDir) {
+  const meta = {
     name: pluginYml.name,
     version: pluginYml.version,
     api: pluginYml.api,
@@ -84,6 +89,40 @@ function buildMeta(pluginYml, pharName, mode) {
     built_at: new Date().toISOString(),
     builder: "@pockgin/cli@0.1.0",
   };
+
+  const lockPath = join(pluginDir, LOCK_FILE);
+  if (existsSync(lockPath)) {
+    try {
+      const lockRaw = require("node:fs").readFileSync(lockPath, "utf-8");
+      const lockData = yaml.load(lockRaw);
+      if (lockData && Array.isArray(lockData.libs)) {
+        meta.libs = lockData.libs.map((l) => ({
+          id: l.id,
+          repo: l.repo,
+          ref: l.ref,
+          commit: l.commit,
+        }));
+      }
+    } catch { /* skip */ }
+  }
+
+  return meta;
+}
+
+async function autoVendorIfNeeded(pluginDir) {
+  const libsPath = join(pluginDir, LIBS_FILE);
+  if (!existsSync(libsPath)) return;
+
+  const lockPath = join(pluginDir, LOCK_FILE);
+  if (!existsSync(lockPath)) {
+    console.log("[libs] Found pockgin.libs.yml, running resolve...");
+    const resolveModule = await import("./libs-resolve.js");
+    await resolveModule.run(pluginDir);
+  }
+
+  console.log("[libs] Vendoring dependencies...");
+  const vendorModule = await import("./libs-vendor.js");
+  await vendorModule.run(pluginDir);
 }
 
 function generateBuildScript(pluginDir, pharPath, pluginYml) {

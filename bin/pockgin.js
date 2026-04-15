@@ -3,7 +3,7 @@
 /**
  * Pockgin CLI entry point.
  * Usage: pockgin <command> [options]
- * Commands: validate, build, release
+ * Commands: validate, build, release, libs
  */
 
 import { resolve } from "node:path";
@@ -14,6 +14,11 @@ const COMMANDS = {
   release: () => import("../src/release.js"),
 };
 
+const LIBS_SUBCOMMANDS = {
+  resolve: () => import("../src/libs-resolve.js"),
+  vendor: () => import("../src/libs-vendor.js"),
+};
+
 async function main() {
   const args = process.argv.slice(2);
   const command = args[0];
@@ -21,6 +26,21 @@ async function main() {
   if (!command || command === "--help" || command === "-h") {
     printHelp();
     process.exit(0);
+  }
+
+  if (command === "libs") {
+    const sub = args[1];
+    if (!sub || !LIBS_SUBCOMMANDS[sub]) {
+      console.error(`Usage: pockgin libs <resolve|vendor> [plugin-dir]\n`);
+      console.log("Subcommands:");
+      console.log("  resolve   Resolve lib versions and write pockgin.libs.lock.yml");
+      console.log("  vendor    Clone and inject resolved libs into plugin source\n");
+      process.exit(sub ? 1 : 0);
+    }
+    const pluginDir = args[2] ? resolve(args[2]) : process.cwd();
+    const mod = await LIBS_SUBCOMMANDS[sub]();
+    await mod.run(pluginDir);
+    return;
   }
 
   if (!COMMANDS[command]) {
@@ -41,9 +61,11 @@ Pockgin CLI v0.1.0
 Usage: pockgin <command> [plugin-dir]
 
 Commands:
-  validate   Validate plugin.yml, structure, and compliance rules.
-  build      Build .phar artifact from plugin source.
-  release    Check version and auto-create release if needed.
+  validate         Validate plugin.yml, structure, and compliance rules.
+  build            Build .phar artifact (auto-vendors libs if pockgin.libs.yml exists).
+  release          Check version and auto-create release if needed.
+  libs resolve     Resolve lib versions from pockgin.libs.yml -> lock file.
+  libs vendor      Clone and inject resolved libs into plugin source.
 
 Options:
   --help, -h   Show this help message.
@@ -51,6 +73,8 @@ Options:
 Examples:
   pockgin validate .
   pockgin build ./my-plugin
+  pockgin libs resolve .
+  pockgin libs vendor .
   pockgin release
 `);
 }
